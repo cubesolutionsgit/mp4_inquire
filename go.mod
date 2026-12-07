@@ -1,0 +1,3 @@
+module mp4_inquire
+
+go 1.24.2

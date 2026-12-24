@@ -50,6 +50,28 @@ if res.Changed() {
 Path-based convenience wrappers are provided when the data lives on disk:
 `ProbeFile(path)` and `TagFile(path, dryRun)`.
 
+### Convert AVC (H.264) to HEVC (H.265)
+
+```go
+// Probe decides; an Encoder does the heavy lifting. FFmpeg is built in,
+// any Encoder implementation can be injected (hardware, remote, fake…).
+res, err := mp4inquire.ConvertToHEVC(ctx, "in.mp4", "out.mp4",
+    mp4inquire.FFmpeg{}, mp4inquire.DefaultEncodeOptions())
+if errors.Is(err, mp4inquire.ErrNoAVCVideo) { /* not an H.264 file */ }
+switch {
+case res.Converted:
+    fmt.Println("converted:", res.SrcCodec, "->", res.DstCodec)
+default:
+    fmt.Println("skipped:", res.Reason) // e.g. "already HEVC"
+}
+```
+
+`ConvertToHEVC` probes the source first: HEVC input is reported as skipped
+(never re-encoded), non-AVC/non-HEVC input returns `ErrNoAVCVideo`. After
+encoding it re-probes the output and normalizes `hev1` tags to `hvc1`.
+Options: `CRF`, `Preset` (libx265), `VideoToolbox` (Apple hardware encoder),
+`CopyAudio`, `TagHVC1`. Requires `ffmpeg` in `$PATH` (or set `FFmpeg.Path`).
+
 ## CLI
 
 ```sh
@@ -59,6 +81,9 @@ mp4_inquire movie.mp4                 # probe, human-readable
 mp4_inquire -json movie.mp4           # probe, JSON
 mp4_inquire -tag movie.mp4            # probe + rewrite hev1 -> hvc1
 mp4_inquire -tag -dry-run movie.mp4   # show what -tag would do
+mp4_inquire -convert movie.mp4        # transcode avc1 -> HEVC (movie.hevc.mp4)
+mp4_inquire -convert -vt movie.mp4    # same, via Apple VideoToolbox (fast)
+mp4_inquire -convert -o out.mp4 movie.mp4
 mp4_inquire -quiet movie.mp4          # exit code only (script-friendly)
 ```
 
@@ -87,6 +112,7 @@ mp4_inquire -quiet movie.mp4          # exit code only (script-friendly)
 box.go                  ISO BMFF box reader (headers, container walk)
 probe.go                track/codec discovery and classification (library API)
 tag.go                  in-place hev1 -> hvc1 tagging (library API)
+convert.go              avc1 -> HEVC transcoding via pluggable Encoder (ffmpeg)
 cmd/mp4_inquire/        CLI built on the library
 *_test.go               tests over synthetic in-memory MP4 files
 ```

@@ -4,7 +4,7 @@
 //
 // Usage:
 //
-//	mp4_inquire [-json] [-quiet] [-tag] [-dry-run] file.mp4 [more.mp4 ...]
+//	mp4_inquire [-json] [-quiet] [-tag] [-dry-run] [-convert] file.mp4 [more.mp4 ...]
 //
 // Exit codes:
 //
@@ -14,10 +14,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	mp4inquire "mp4_inquire"
 )
@@ -29,11 +32,12 @@ const (
 )
 
 type fileReport struct {
-	Path   string      `json:"path"`
-	Brands []string    `json:"brands,omitempty"`
-	Tracks []trackJSON `json:"tracks"`
-	HEVC   bool        `json:"hevc"`
-	Tagged *tagJSON    `json:"tagged,omitempty"`
+	Path    string       `json:"path"`
+	Brands  []string     `json:"brands,omitempty"`
+	Tracks  []trackJSON  `json:"tracks"`
+	HEVC    bool         `json:"hevc"`
+	Tagged  *tagJSON     `json:"tagged,omitempty"`
+	Convert *convertJSON `json:"convert,omitempty"`
 }
 
 type trackJSON struct {
@@ -49,15 +53,31 @@ type tagJSON struct {
 	Fixed   []int64 `json:"fixed_offsets,omitempty"`
 }
 
+type convertJSON struct {
+	Dst       string `json:"dst,omitempty"`
+	Converted bool   `json:"converted"`
+	Reason    string `json:"reason,omitempty"`
+	DstCodec  string `json:"dst_codec,omitempty"`
+}
+
 func main() {
 	asJSON := flag.Bool("json", false, "print machine-readable JSON")
 	quiet := flag.Bool("quiet", false, "print nothing; use exit code only")
 	tag := flag.Bool("tag", false, `rewrite "hev1" sample entries to "hvc1" in-place`)
 	dryRun := flag.Bool("dry-run", false, "with -tag: report what would change, write nothing")
+	convert := flag.Bool("convert", false, "transcode avc1 (H.264) video to HEVC (H.265) via ffmpeg")
+	out := flag.String("o", "", "output path for -convert (single input only; default <name>.hevc.mp4)")
+	crf := flag.Int("crf", 0, "x265 CRF quality (0 = encoder default 28)")
+	preset := flag.String("preset", "", "x265 preset (ultrafast..veryslow; default medium)")
+	vt := flag.Bool("vt", false, "use Apple VideoToolbox hardware encoder instead of libx265")
 	flag.Parse()
 
 	if flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: mp4_inquire [-json] [-quiet] [-tag] [-dry-run] file.mp4 [more.mp4 ...]")
+		fmt.Fprintln(os.Stderr, "usage: mp4_inquire [-json] [-quiet] [-tag] [-dry-run] [-convert] [-o out.mp4] file.mp4 [more.mp4 ...]")
+		os.Exit(exitError)
+	}
+	if *out != "" && flag.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "mp4_inquire: -o requires exactly one input file")
 		os.Exit(exitError)
 	}
 
@@ -86,6 +106,26 @@ func main() {
 						rep = rep2
 					}
 				}
+			}
+		}
+		if *convert {
+			dst := *out
+			if dst == "" {
+				dst = convertDst(path)
+			}
+			opts := mp4inquire.DefaultEncodeOptions()
+			opts.CRF = *crf
+			opts.Preset = *preset
+			opts.VideoToolbox = *vt
+			cres, err := mp4inquire.ConvertFileToHEVC(context.Background(), path, dst, opts)
+			switch {
+			case err != nil:
+				fmt.Fprintf(os.Stderr, "mp4_inquire: convert %s: %v\n", path, err)
+				hadError = true
+			case cres.Converted:
+				rep.Convert = &convertJSON{Dst: cres.Dst, Converted: true, DstCodec: cres.DstCodec}
+			default:
+				rep.Convert = &convertJSON{Reason: cres.Reason}
 			}
 		}
 		if rep.HEVC {
@@ -158,6 +198,20 @@ func printHuman(r fileReport) {
 				len(r.Tagged.Fixed), plural(len(r.Tagged.Fixed)))
 		}
 	}
+	if r.Convert != nil {
+		if r.Convert.Converted {
+			fmt.Printf("  => convert: %s -> %s\n", r.Convert.DstCodec, r.Convert.Dst)
+		} else {
+			fmt.Printf("  => convert: skipped (%s)\n", r.Convert.Reason)
+		}
+	}
+}
+
+// convertDst derives the default output path: <name>.hevc.mp4 next to src.
+func convertDst(src string) string {
+	ext := filepath.Ext(src)
+	base := strings.TrimSuffix(src, ext)
+	return base + ".hevc" + ext
 }
 
 func plural(n int) string {

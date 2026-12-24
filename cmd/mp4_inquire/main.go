@@ -67,9 +67,8 @@ func main() {
 	dryRun := flag.Bool("dry-run", false, "with -tag: report what would change, write nothing")
 	convert := flag.Bool("convert", false, "transcode avc1 (H.264) video to HEVC (H.265) via ffmpeg")
 	out := flag.String("o", "", "output path for -convert (single input only; default <name>.hevc.mp4)")
-	crf := flag.Int("crf", 0, "x265 CRF quality (0 = encoder default 28)")
+	crf := flag.Int("crf", 0, "x265 CRF quality (0 = encoder default 28; 30-34 shrinks transcodes)")
 	preset := flag.String("preset", "", "x265 preset (ultrafast..veryslow; default medium)")
-	vt := flag.Bool("vt", false, "use Apple VideoToolbox hardware encoder instead of libx265")
 	flag.Parse()
 
 	if flag.NArg() == 0 {
@@ -116,7 +115,6 @@ func main() {
 			opts := mp4inquire.DefaultEncodeOptions()
 			opts.CRF = *crf
 			opts.Preset = *preset
-			opts.VideoToolbox = *vt
 			cres, err := mp4inquire.ConvertFileToHEVC(context.Background(), path, dst, opts)
 			switch {
 			case err != nil:

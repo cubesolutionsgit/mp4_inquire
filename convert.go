@@ -10,13 +10,12 @@ import (
 // EncodeOptions tunes the HEVC encode.
 type EncodeOptions struct {
 	// CRF is the x265 constant-rate-factor (0-51, lower = better quality).
-	// Zero selects the encoder default (28 for libx265).
+	// Zero selects the encoder default (28 for libx265). For transcodes of
+	// already-compressed sources, 30-34 usually beats the source size.
 	CRF int
 	// Preset is the x265 speed/quality trade-off (ultrafast..veryslow).
-	// Empty selects "medium". Ignored by hardware encoders.
+	// Empty selects "medium".
 	Preset string
-	// VideoToolbox uses Apple's hardware encoder instead of libx265.
-	VideoToolbox bool
 	// CopyAudio keeps the audio stream untouched (default true).
 	CopyAudio bool
 	// TagHVC1 rewrites hev1 sample entries to hvc1 after encoding
@@ -50,7 +49,7 @@ type Encoder interface {
 	EncodeHEVC(ctx context.Context, src, dst string, opts EncodeOptions) error
 }
 
-// FFmpeg encodes via the ffmpeg CLI (libx265, or VideoToolbox on macOS).
+// FFmpeg encodes via the ffmpeg CLI using libx265.
 type FFmpeg struct {
 	// Path is the ffmpeg binary; empty resolves "ffmpeg" via $PATH.
 	Path string
@@ -62,24 +61,21 @@ func (f FFmpeg) EncodeHEVC(ctx context.Context, src, dst string, opts EncodeOpti
 		bin = "ffmpeg"
 	}
 
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-i", src}
-	if opts.VideoToolbox {
-		args = append(args, "-c:v", "hevc_videotoolbox", "-tag:v", "hvc1")
-	} else {
-		crf := opts.CRF
-		if crf == 0 {
-			crf = 28
-		}
-		preset := opts.Preset
-		if preset == "" {
-			preset = "medium"
-		}
-		args = append(args,
-			"-c:v", "libx265",
-			"-crf", fmt.Sprint(crf),
-			"-preset", preset,
-			"-tag:v", "hvc1",
-		)
+	crf := opts.CRF
+	if crf == 0 {
+		crf = 28
+	}
+	preset := opts.Preset
+	if preset == "" {
+		preset = "medium"
+	}
+
+	args := []string{
+		"-hide_banner", "-loglevel", "error", "-y", "-i", src,
+		"-c:v", "libx265",
+		"-crf", fmt.Sprint(crf),
+		"-preset", preset,
+		"-tag:v", "hvc1",
 	}
 	if opts.CopyAudio {
 		args = append(args, "-c:a", "copy")

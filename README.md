@@ -69,8 +69,9 @@ default:
 `ConvertToHEVC` probes the source first: HEVC input is reported as skipped
 (never re-encoded), non-AVC/non-HEVC input returns `ErrNoAVCVideo`. After
 encoding it re-probes the output and normalizes `hev1` tags to `hvc1`.
-Options: `CRF`, `Preset` (libx265), `VideoToolbox` (Apple hardware encoder),
-`CopyAudio`, `TagHVC1`. Requires `ffmpeg` in `$PATH` (or set `FFmpeg.Path`).
+Encoding uses libx265; options: `CRF` (default 28; 30-34 usually beats the
+source size on transcodes), `Preset`, `CopyAudio`, `TagHVC1`.
+Requires `ffmpeg` in `$PATH` (or set `FFmpeg.Path`).
 
 ## CLI
 
@@ -82,7 +83,7 @@ mp4_inquire -json movie.mp4           # probe, JSON
 mp4_inquire -tag movie.mp4            # probe + rewrite hev1 -> hvc1
 mp4_inquire -tag -dry-run movie.mp4   # show what -tag would do
 mp4_inquire -convert movie.mp4        # transcode avc1 -> HEVC (movie.hevc.mp4)
-mp4_inquire -convert -vt movie.mp4    # same, via Apple VideoToolbox (fast)
+mp4_inquire -convert -crf 32 movie.mp4  # higher CRF = smaller output
 mp4_inquire -convert -o out.mp4 movie.mp4
 mp4_inquire -quiet movie.mp4          # exit code only (script-friendly)
 ```

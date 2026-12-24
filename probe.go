@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 )
 
 // Codec families we classify sample entries into.
@@ -41,6 +42,12 @@ type Report struct {
 	Brands []string // major brand + compatible brands from ftyp
 	Tracks []TrackInfo
 	HEVC   bool // true when at least one video track is HEVC
+	// Duration is the movie duration from mvhd; zero when unknown
+	// (e.g. fragmented files without a duration).
+	Duration time.Duration
+	// BitrateKbps is the overall container bitrate (file size over
+	// duration). Only meaningful when Duration > 0.
+	BitrateKbps int
 }
 
 // CodecFamily maps a sample-entry fourcc to a coarse codec family.
@@ -87,6 +94,9 @@ func Inspect(rs io.ReadSeeker, size int64) (*Report, error) {
 			}
 		}
 	}
+	if rep.Duration > 0 {
+		rep.BitrateKbps = int(size * 8 / int64(rep.Duration/time.Second) / 1000)
+	}
 	return rep, nil
 }
 
@@ -118,6 +128,11 @@ func inspectMoov(rs io.ReadSeeker, moov Box, rep *Report) error {
 		}
 		if err != nil {
 			return err
+		}
+		if b.Type == "mvhd" {
+			if d, err := readMvhdDuration(rs, b); err == nil {
+				rep.Duration = d
+			}
 		}
 		if b.Type == "trak" {
 			ti, err := inspectTrak(rs, b)
@@ -190,6 +205,34 @@ func walk(rs io.ReadSeeker, start, end int64, fn func(b Box) (descend bool, err 
 			}
 		}
 	}
+}
+
+// readMvhdDuration extracts the movie duration from an mvhd full box.
+// Version 0: timescale at payload offset 12, duration (32-bit) at 16.
+// Version 1: timescale at payload offset 20, duration (64-bit) at 24.
+func readMvhdDuration(rs io.ReadSeeker, b Box) (time.Duration, error) {
+	buf := make([]byte, 32)
+	if _, err := rs.Seek(b.PayloadOffset(), io.SeekStart); err != nil {
+		return 0, err
+	}
+	if _, err := io.ReadFull(rs, buf); err != nil {
+		return 0, fmt.Errorf("read mvhd: %w", err)
+	}
+	var timescale, duration uint64
+	switch buf[0] {
+	case 0:
+		timescale = uint64(binary.BigEndian.Uint32(buf[12:16]))
+		duration = uint64(binary.BigEndian.Uint32(buf[16:20]))
+	case 1:
+		timescale = uint64(binary.BigEndian.Uint32(buf[20:24]))
+		duration = binary.BigEndian.Uint64(buf[24:32])
+	default:
+		return 0, fmt.Errorf("unsupported mvhd version %d", buf[0])
+	}
+	if timescale == 0 {
+		return 0, fmt.Errorf("mvhd timescale is zero")
+	}
+	return time.Duration(duration) * time.Second / time.Duration(timescale), nil
 }
 
 // readTkhdID extracts the track_ID from a tkhd full box.

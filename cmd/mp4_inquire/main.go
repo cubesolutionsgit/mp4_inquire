@@ -32,12 +32,14 @@ const (
 )
 
 type fileReport struct {
-	Path    string       `json:"path"`
-	Brands  []string     `json:"brands,omitempty"`
-	Tracks  []trackJSON  `json:"tracks"`
-	HEVC    bool         `json:"hevc"`
-	Tagged  *tagJSON     `json:"tagged,omitempty"`
-	Convert *convertJSON `json:"convert,omitempty"`
+	Path        string       `json:"path"`
+	Brands      []string     `json:"brands,omitempty"`
+	Duration    string       `json:"duration,omitempty"`
+	BitrateKbps int          `json:"bitrate_kbps,omitempty"`
+	Tracks      []trackJSON  `json:"tracks"`
+	HEVC        bool         `json:"hevc"`
+	Tagged      *tagJSON     `json:"tagged,omitempty"`
+	Convert     *convertJSON `json:"convert,omitempty"`
 }
 
 type trackJSON struct {
@@ -69,6 +71,7 @@ func main() {
 	out := flag.String("o", "", "output path for -convert (single input only; default <name>.hevc.mp4)")
 	crf := flag.Int("crf", 0, "x265 CRF quality (0 = encoder default 28; 30-34 shrinks transcodes)")
 	preset := flag.String("preset", "", "x265 preset (ultrafast..veryslow; default medium)")
+	minKbps := flag.Int("min-src-kbps", 0, "skip -convert when source bitrate is below this (0 = default 1500, negative disables)")
 	flag.Parse()
 
 	if flag.NArg() == 0 {
@@ -115,6 +118,11 @@ func main() {
 			opts := mp4inquire.DefaultEncodeOptions()
 			opts.CRF = *crf
 			opts.Preset = *preset
+			if *minKbps > 0 {
+				opts.MinSrcBitrateKbps = *minKbps
+			} else if *minKbps < 0 {
+				opts.MinSrcBitrateKbps = 0
+			}
 			cres, err := mp4inquire.ConvertFileToHEVC(context.Background(), path, dst, opts)
 			switch {
 			case err != nil:
@@ -160,6 +168,10 @@ func inspectFile(path string) (fileReport, error) {
 	}
 
 	out := fileReport{Path: path, Brands: rep.Brands, HEVC: rep.HEVC}
+	if rep.Duration > 0 {
+		out.Duration = rep.Duration.String()
+		out.BitrateKbps = rep.BitrateKbps
+	}
 	for _, t := range rep.Tracks {
 		out.Tracks = append(out.Tracks, trackJSON{
 			ID:     t.ID,
@@ -179,6 +191,9 @@ func printHuman(r fileReport) {
 	fmt.Printf("%s\n", r.Path)
 	if len(r.Brands) > 0 {
 		fmt.Printf("  brands: %v\n", r.Brands)
+	}
+	if r.Duration != "" {
+		fmt.Printf("  duration: %s, bitrate: %d kbps\n", r.Duration, r.BitrateKbps)
 	}
 	for _, t := range r.Tracks {
 		fmt.Printf("  track %d (%s): %s [%s]\n", t.ID, t.Kind, t.Codec, t.Family)

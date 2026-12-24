@@ -21,6 +21,11 @@ type EncodeOptions struct {
 	// TagHVC1 rewrites hev1 sample entries to hvc1 after encoding
 	// (default true), so the output plays on Apple platforms.
 	TagHVC1 bool
+	// MinSrcBitrateKbps skips conversion when the source's overall
+	// bitrate is already below this value: transcoding such files
+	// cannot win on size and only adds generation loss.
+	// 0 disables the guard; DefaultEncodeOptions sets 1500.
+	MinSrcBitrateKbps int
 }
 
 func (o *EncodeOptions) withDefaults() EncodeOptions {
@@ -36,9 +41,10 @@ func (o *EncodeOptions) withDefaults() EncodeOptions {
 // DefaultEncodeOptions returns the recommended settings.
 func DefaultEncodeOptions() EncodeOptions {
 	return EncodeOptions{
-		Preset:    "medium",
-		CopyAudio: true,
-		TagHVC1:   true,
+		Preset:            "medium",
+		CopyAudio:         true,
+		TagHVC1:           true,
+		MinSrcBitrateKbps: 1500,
 	}
 }
 
@@ -99,6 +105,8 @@ type ConvertResult struct {
 	Reason    string // why it was skipped, when Converted is false
 	SrcCodec  string // fourcc of the source's first video track
 	DstCodec  string // fourcc of the result's first video track
+	// SrcBitrateKbps is the source's overall bitrate, when known.
+	SrcBitrateKbps int
 }
 
 // ErrNoAVCVideo is returned when the source has no avc1 video track and is
@@ -123,7 +131,9 @@ func ConvertToHEVC(ctx context.Context, src, dst string, enc Encoder, opts Encod
 	if err != nil {
 		return nil, fmt.Errorf("probe %s: %w", src, err)
 	}
-	res := &ConvertResult{Src: src, Dst: dst, SrcCodec: firstVideoCodec(rep)}
+	res := &ConvertResult{Src: src, Dst: dst, SrcCodec: firstVideoCodec(rep), SrcBitrateKbps: rep.BitrateKbps}
+
+	opts = opts.withDefaults()
 
 	switch {
 	case rep.HEVC:
@@ -131,9 +141,12 @@ func ConvertToHEVC(ctx context.Context, src, dst string, enc Encoder, opts Encod
 		return res, nil
 	case CodecFamily(res.SrcCodec) != FamilyAVC:
 		return res, ErrNoAVCVideo
+	case opts.MinSrcBitrateKbps > 0 && rep.Duration > 0 && rep.BitrateKbps < opts.MinSrcBitrateKbps:
+		res.Reason = fmt.Sprintf("source bitrate %d kbps already below %d kbps; transcoding cannot win on size",
+			rep.BitrateKbps, opts.MinSrcBitrateKbps)
+		return res, nil
 	}
 
-	opts = opts.withDefaults()
 	if err := enc.EncodeHEVC(ctx, src, dst, opts); err != nil {
 		return res, err
 	}

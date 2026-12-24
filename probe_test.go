@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"testing"
+	"time"
 )
 
 // box builds a simple 8-byte-header box.
@@ -24,6 +25,12 @@ func fullBox(typ string, version byte, payload []byte) []byte {
 
 // sampleFile assembles a minimal MP4 with one track using the given codec fourcc.
 func sampleFile(codec, handler string) []byte {
+	return sampleFileDur(codec, handler, 0)
+}
+
+// sampleFileDur assembles a minimal MP4; dur > 0 adds an mvhd box with
+// that movie duration (timescale 1000).
+func sampleFileDur(codec, handler string, dur time.Duration) []byte {
 	// ftyp: major brand "isom", minor 0, compatible "isom", "hvc1"
 	ftypPayload := append([]byte("isom"), 0, 0, 0, 0)
 	ftypPayload = append(ftypPayload, []byte("isom")...)
@@ -48,7 +55,18 @@ func sampleFile(codec, handler string) []byte {
 	tkhd := fullBox("tkhd", 0, tkhdPayload)
 
 	trak := box("trak", append(tkhd, mdia...))
-	moov := box("moov", trak)
+
+	var moovPayload []byte
+	if dur > 0 {
+		// mvhd version 0: timescale at payload offset 8, duration at 12
+		mvhdPayload := make([]byte, 96)
+		binary.BigEndian.PutUint32(mvhdPayload[8:12], 1000)
+		binary.BigEndian.PutUint32(mvhdPayload[12:16], uint32(dur/time.Millisecond))
+		moovPayload = append(fullBox("mvhd", 0, mvhdPayload), trak...)
+	} else {
+		moovPayload = trak
+	}
+	moov := box("moov", moovPayload)
 
 	return append(ftyp, moov...)
 }
@@ -82,6 +100,18 @@ func TestInspectHEVC(t *testing.T) {
 	}
 	if len(rep.Brands) != 3 || rep.Brands[0] != "isom" {
 		t.Errorf("unexpected brands %v", rep.Brands)
+	}
+}
+
+func TestInspectReadsDuration(t *testing.T) {
+	rep := inspectBytes(t, sampleFileDur("hvc1", "vide", 10*time.Second))
+	if rep.Duration != 10*time.Second {
+		t.Fatalf("duration = %v, want 10s", rep.Duration)
+	}
+	// The synthetic file is only a few hundred bytes over 10 s,
+	// so the bitrate rounds to 0 kbps but is "known" via Duration.
+	if rep.BitrateKbps != 0 {
+		t.Fatalf("bitrate = %d, want 0 for a tiny synthetic file", rep.BitrateKbps)
 	}
 }
 

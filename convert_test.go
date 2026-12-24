@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // fakeEncoder simulates a real encoder: it "transcodes" by writing a
@@ -98,6 +99,57 @@ func TestConvertValidatesArgs(t *testing.T) {
 	}
 	if _, err := ConvertToHEVC(context.Background(), src, dstPath(t), nil, DefaultEncodeOptions()); err == nil {
 		t.Fatal("nil encoder must fail")
+	}
+}
+
+func TestConvertSkipsLowBitrateSource(t *testing.T) {
+	// Source with a known (tiny) bitrate below the default 1500 kbps guard.
+	src := filepath.Join(t.TempDir(), "low.mp4")
+	if err := os.WriteFile(src, sampleFileDur("avc1", "vide", 10*time.Second), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	enc := &fakeEncoder{outCodec: "hvc1"}
+	res, err := ConvertToHEVC(context.Background(), src, dstPath(t), enc, DefaultEncodeOptions())
+	if err != nil {
+		t.Fatalf("ConvertToHEVC: %v", err)
+	}
+	if res.Converted {
+		t.Fatal("low-bitrate source must be skipped")
+	}
+	if enc.called {
+		t.Fatal("encoder must not run for a guarded source")
+	}
+	if res.Reason == "" {
+		t.Fatal("expected a skip reason")
+	}
+}
+
+func TestConvertGuardDisabled(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "low.mp4")
+	if err := os.WriteFile(src, sampleFileDur("avc1", "vide", 10*time.Second), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	enc := &fakeEncoder{outCodec: "hvc1"}
+	opts := DefaultEncodeOptions()
+	opts.MinSrcBitrateKbps = 0 // disable the guard
+	res, err := ConvertToHEVC(context.Background(), src, dstPath(t), enc, opts)
+	if err != nil {
+		t.Fatalf("ConvertToHEVC: %v", err)
+	}
+	if !res.Converted {
+		t.Fatalf("with the guard disabled the file must convert (reason: %s)", res.Reason)
+	}
+}
+
+func TestConvertGuardIgnoresUnknownDuration(t *testing.T) {
+	// No mvhd -> duration unknown -> the guard cannot assess, so it converts.
+	enc := &fakeEncoder{outCodec: "hvc1"}
+	res, err := ConvertToHEVC(context.Background(), convertSrc(t, "avc1"), dstPath(t), enc, DefaultEncodeOptions())
+	if err != nil {
+		t.Fatalf("ConvertToHEVC: %v", err)
+	}
+	if !res.Converted {
+		t.Fatalf("unknown duration must not trigger the guard (reason: %s)", res.Reason)
 	}
 }
 

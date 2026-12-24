@@ -73,6 +73,15 @@ Encoding uses libx265; options: `CRF` (default 28; 30-34 usually beats the
 source size on transcodes), `Preset`, `CopyAudio`, `TagHVC1`.
 Requires `ffmpeg` in `$PATH` (or set `FFmpeg.Path`).
 
+### Source-bitrate guard
+
+Probing also reads `mvhd`, so `Report` carries `Duration` and the overall
+`BitrateKbps`. The conversion guard uses it: when the source is already
+below `MinSrcBitrateKbps` (default **1500**), `ConvertToHEVC` skips —
+transcoding such a file cannot win on size and only adds generation loss.
+Files with unknown duration are never guarded; set the option to `0` to
+disable the guard entirely (CLI: `-min-src-kbps -1`).
+
 ## CLI
 
 ```sh
@@ -84,6 +93,7 @@ mp4_inquire -tag movie.mp4            # probe + rewrite hev1 -> hvc1
 mp4_inquire -tag -dry-run movie.mp4   # show what -tag would do
 mp4_inquire -convert movie.mp4        # transcode avc1 -> HEVC (movie.hevc.mp4)
 mp4_inquire -convert -crf 32 movie.mp4  # higher CRF = smaller output
+mp4_inquire -convert -min-src-kbps -1 movie.mp4  # disable the bitrate guard
 mp4_inquire -convert -o out.mp4 movie.mp4
 mp4_inquire -quiet movie.mp4          # exit code only (script-friendly)
 ```

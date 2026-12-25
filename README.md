@@ -11,6 +11,36 @@ A small, dependency-free Go library (plus CLI) that is smart about MP4 files:
 No media data is ever decoded, and tagging flips exactly the four bytes of the
 fourcc, so the file size and all media payloads stay untouched.
 
+## Install
+
+**Prebuilt CLI** — download a binary for your platform from
+[Releases](https://github.com/cubesolutionsgit/mp4_inquire/releases)
+(macOS arm64/Intel, Linux amd64, Windows amd64).
+
+**Build from source** (requires Go 1.24+):
+
+```sh
+git clone https://github.com/cubesolutionsgit/mp4_inquire.git
+cd mp4_inquire
+go build -o mp4_inquire ./cmd/mp4_inquire
+```
+
+or install directly:
+
+```sh
+go install github.com/cubesolutionsgit/mp4_inquire/cmd/mp4_inquire@latest
+```
+
+**As a library:**
+
+```sh
+go get github.com/cubesolutionsgit/mp4_inquire
+```
+
+**For conversion** (`-convert` / `ConvertToHEVC`) you also need
+[ffmpeg](https://ffmpeg.org) with libx265 in `$PATH`
+(`brew install ffmpeg` on macOS). Probing and tagging work without it.
+
 ## Library usage
 
 The core API works against interfaces, not paths — bring any stream that
@@ -28,7 +58,7 @@ type MutableSource interface {
 ```
 
 ```go
-import mp4inquire "mp4_inquire"
+import mp4inquire "github.com/cubesolutionsgit/mp4_inquire"
 
 // 1. Probe the codec type from any Source.
 rep, err := mp4inquire.Inspect(src, size)

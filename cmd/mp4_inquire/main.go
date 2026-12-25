@@ -22,7 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	mp4inquire "mp4_inquire"
+	mp4inquire "github.com/cubesolutionsgit/mp4_inquire"
 )
 
 const (
